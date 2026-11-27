@@ -1,6 +1,7 @@
 import pandas as pd 
 import random
 import math
+import json
 
 #-------------------------------
 # FUNKCJE POMOCNICZE I WALIDACJA
@@ -107,111 +108,6 @@ POCHODNE_STRAT = {
     mse: pochodna_mse,
 }
 
-#-----------------------------------
-# KLASA REPERZENTUJACA JENDA WARSTWE
-#-----------------------------------
-
-
-class Warstwa:
-    def __init__(self,liczba_wejsc,liczba_neuronow,funkcja_akt,pochodna_akt):
-        self.funkcja_akt = funkcja_akt
-        self.pochodna_akt = pochodna_akt
-
-        puste_wagi = [[0.0]* liczba_wejsc]
-
-        self.wagi = stworz_wagi(puste_wagi,liczba_neuronow)
-        self.biasy = stworz_biasy(liczba_neuronow) 
-
-        self.ostatnie_wejscie = None
-        self.z_ostatnie = None
-        self.a_ostatnie = None
-
-    def forward(self,wejscie):
-        self.ostatnie_wejscie = wejscie
-        self.z_ostatnie,self.a_ostatnie = warstwa(self.ostatnie_wejscie,self.wagi,self.biasy,self.funkcja_akt)
-        return self.a_ostatnie
-
-    def forward_batch(self,batch_wejscie):
-        self.ostatnie_wejscie = batch_wejscie
-        self.z_ostatnie,self.a_ostatnie = warstwa_batch(batch_wejscie,self.wagi,self.biasy,self.funkcja_akt)
-        return self.z_ostatnie,self.a_ostatnie
-
-class SiecNeuronowa:
-    def __init__(self):
-        self.warstwy = []
-
-    def dodaj_warstwe(self,liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt):
-        warstwa = Warstwa(liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt)
-        self.warstwy.append(warstwa)
-
-    def forward(self,wejscie):
-        obecne = wejscie
-        for warstwa in self.warstwy:
-            obecne = warstwa.forward(obecne)
-        return obecne
-
-    def predict(self,dane_wejsciowe):
-        wyniki = []
-        for wiersz in dane_wejsciowe:
-            wyniki.append(self.forward(wiersz))
-        return wyniki
-
-    def fit(self,x_train,y_train,liczba_epok=100,wspolczynnik_uczenia=0.1,rozmiar_batch=32,zmniejszanie_co=20,wspolczynnik_zmniejszania=0.95,funkcja_straty=mse,):
-        lr = wspolczynnik_uczenia
-        pochodna_straty = POCHODNE_STRAT[funkcja_straty]
-
-        for epoka in range(liczba_epok+1): #jetem w danej eopce 
-            if epoka > 0 and zmniejszanie_co and epoka % zmniejszanie_co == 0:
-                lr *= wspolczynnik_zmniejszania
-            wyniki_trening = []
-            for i in range(0,len(x_train),rozmiar_batch): #w danej epoce biore pewien zakres danych
-                batch_x = x_train[i:i+rozmiar_batch] # to ten zakres
-                batch_y = y_train[i:i+rozmiar_batch]
-
-                obecny_rozmiar_batch = len(batch_x)
-
-                obecne_wejscie_batch = batch_x
-                batch_z_lista = []
-                for warstwa in self.warstwy:
-                    b_z, b_a = warstwa.forward_batch(obecne_wejscie_batch)
-                    batch_z_lista.append(b_z) #potrzebuje z do aktualizacji gradiwneotw i potem wag (jak wczesniej)
-                    obecne_wejscie_batch = b_a
-
-                batch_a_wyjscie = obecne_wejscie_batch
-                batch_z_wyjscie = batch_z_lista[-1]
-
-                wyniki_trening.extend(batch_a_wyjscie)
-
-                #pocztek backproagation
-
-                ostatnia_warstwa = self.warstwy[-1]
-
-                delta = delta_batch_wyjscia(
-                    batch_z_wyjscie,
-                    batch_a_wyjscie,
-                    batch_y,
-                    obecny_rozmiar_batch,
-                    ostatnia_warstwa.pochodna_akt,
-                    pochodna_straty,
-                )
-
-                delty_warstw = [None] * len(self.warstwy)
-                delty_warstw[-1] = delta
-
-                for idx in range(len(self.warstwy) - 2, -1, -1):
-                    warstwa_ob = self.warstwy[idx]
-                    warstwa_nast = self.warstwy[idx+1]
-                    delty_warstw[idx] = cofaj_blad_batch(delty_warstw[idx+1],warstwa_nast.wagi,warstwa_ob.z_ostatnie,warstwa_ob.pochodna_akt)
-
-                for idx,warstwa_ob in enumerate(self.warstwy):
-                    warstwa_ob.wagi, warstwa_ob.biasy = aktualizuj_wagi_i_biasy_batch(warstwa_ob.ostatnie_wejscie,delty_warstw[idx],warstwa_ob.wagi,warstwa_ob.biasy,lr)
-
-            if epoka % 10 == 0:
-                blad_epoki = funkcja_straty(wyniki_trening, y_train)
-                print(f'Epoka {epoka} | Błąd: {blad_epoki} | LR: {lr}')
-
-
-
 def neuron(wejscie, wagi, bias, funkcja_aktywacji):
     z = sum(w * e for w, e in zip(wagi, wejscie)) + bias
     a = funkcja_aktywacji(z)
@@ -235,6 +131,12 @@ def stworz_biasy(liczba_neuronow):
     biasy = [random.uniform(-0.1, 0.1) for _ in range(liczba_neuronow)]
     return biasy
 
+
+def wagi_he(wejscia,liczba_neuronow):
+    liczba_wag = len(wejscia[0])
+    odchylenie = (2/liczba_wag)**(1/2)
+    wagi = [[random.gauss(0,odchylenie) for _ in range(liczba_wag)] for _ in range(liczba_neuronow)]
+    return wagi
 
 def aktualizuj_wagi(wejscie, wagi, blad, wspolczynnik_uczenia):
     for i in range(len(wagi)):
@@ -323,3 +225,126 @@ def aktualizuj_wagi_i_biasy_batch(batch_wejscie, batch_delta, wagi, biasy, wspol
         biasy[i] -= wspolczynnik_uczenia * sredni_grad_biasy
 
     return wagi, biasy
+
+
+
+#-----------------------------------
+# KLASA REPERZENTUJACA JENDA WARSTWE
+#-----------------------------------
+
+class Warstwa:
+    def __init__(self,liczba_wejsc,liczba_neuronow,funkcja_akt,pochodna_akt,inicjalizacja_wag=stworz_wagi):
+        self.funkcja_akt = funkcja_akt
+        self.pochodna_akt = pochodna_akt
+
+        puste_wagi = [[0.0]* liczba_wejsc]
+
+        self.wagi = inicjalizacja_wag(puste_wagi,liczba_neuronow)
+        self.biasy = stworz_biasy(liczba_neuronow) 
+
+        self.ostatnie_wejscie = None
+        self.z_ostatnie = None
+        self.a_ostatnie = None
+
+    def forward(self,wejscie):
+        self.ostatnie_wejscie = wejscie
+        self.z_ostatnie,self.a_ostatnie = warstwa(self.ostatnie_wejscie,self.wagi,self.biasy,self.funkcja_akt)
+        return self.a_ostatnie
+
+    def forward_batch(self,batch_wejscie):
+        self.ostatnie_wejscie = batch_wejscie
+        self.z_ostatnie,self.a_ostatnie = warstwa_batch(batch_wejscie,self.wagi,self.biasy,self.funkcja_akt)
+        return self.z_ostatnie,self.a_ostatnie
+
+class SiecNeuronowa:
+    def __init__(self):
+        self.warstwy = []
+
+    def dodaj_warstwe(self,liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt):
+        warstwa = Warstwa(liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt)
+        self.warstwy.append(warstwa)
+
+    def forward(self,wejscie):
+        obecne = wejscie
+        for warstwa in self.warstwy:
+            obecne = warstwa.forward(obecne)
+        return obecne
+
+    def predict(self,dane_wejsciowe):
+        wyniki = []
+        for wiersz in dane_wejsciowe:
+            wyniki.append(self.forward(wiersz))
+        return wyniki
+
+    def fit(self,x_train,y_train,liczba_epok=100,wspolczynnik_uczenia=0.1,rozmiar_batch=32,zmniejszanie_co=20,wspolczynnik_zmniejszania=0.95,funkcja_straty=mse,):
+        lr = wspolczynnik_uczenia
+        pochodna_straty = POCHODNE_STRAT[funkcja_straty]
+
+        for epoka in range(liczba_epok): #jetem w danej eopce 
+            if (epoka+1) > 0 and zmniejszanie_co and (epoka+1) % zmniejszanie_co == 0:
+                lr *= wspolczynnik_zmniejszania
+            wyniki_trening = []
+            for i in range(0,len(x_train),rozmiar_batch): #w danej epoce biore pewien zakres danych
+                batch_x = x_train[i:i+rozmiar_batch] # to ten zakres
+                batch_y = y_train[i:i+rozmiar_batch]
+
+                obecny_rozmiar_batch = len(batch_x)
+
+                obecne_wejscie_batch = batch_x
+                batch_z_lista = []
+                for warstwa in self.warstwy:
+                    b_z, b_a = warstwa.forward_batch(obecne_wejscie_batch)
+                    batch_z_lista.append(b_z) #potrzebuje z do aktualizacji gradiwneotw i potem wag (jak wczesniej)
+                    obecne_wejscie_batch = b_a
+
+                batch_a_wyjscie = obecne_wejscie_batch
+                batch_z_wyjscie = batch_z_lista[-1]
+
+                wyniki_trening.extend(batch_a_wyjscie)
+
+                #pocztek backproagation
+
+                ostatnia_warstwa = self.warstwy[-1]
+
+                delta = delta_batch_wyjscia(
+                    batch_z_wyjscie,
+                    batch_a_wyjscie,
+                    batch_y,
+                    obecny_rozmiar_batch,
+                    ostatnia_warstwa.pochodna_akt,
+                    pochodna_straty,
+                )
+
+                delty_warstw = [None] * len(self.warstwy)
+                delty_warstw[-1] = delta
+
+                for idx in range(len(self.warstwy) - 2, -1, -1):
+                    warstwa_ob = self.warstwy[idx]
+                    warstwa_nast = self.warstwy[idx+1]
+                    delty_warstw[idx] = cofaj_blad_batch(delty_warstw[idx+1],warstwa_nast.wagi,warstwa_ob.z_ostatnie,warstwa_ob.pochodna_akt)
+
+                for idx,warstwa_ob in enumerate(self.warstwy):
+                    warstwa_ob.wagi, warstwa_ob.biasy = aktualizuj_wagi_i_biasy_batch(warstwa_ob.ostatnie_wejscie,delty_warstw[idx],warstwa_ob.wagi,warstwa_ob.biasy,lr)
+
+            if (epoka+1) % 10 == 0:
+                blad_epoki = funkcja_straty(wyniki_trening, y_train)
+                print(f'Epoka {epoka+1} | Błąd: {blad_epoki} | LR: {lr}')
+
+
+    def zapisz_do_json(self,sciezka):
+        dane_modelu = {'warstwy': []}
+
+        for warstwa in self.warstwy:
+            dane_warstwy = {
+                'liczba_wejsc': len(warstwa.wagi[0]),
+                'liczba_neuronow': len(warstwa.wagi),
+                'funkcja_akt': warstwa.funkcja_akt.__name__,
+                'pochodna_akt': warstwa.pochodna_akt.__name__,
+                'wagi': warstwa.wagi,
+                'biasy': warstwa.biasy
+                }
+
+            dane_modelu['warstwy'].append(dane_warstwy)
+
+        with open(sciezka,'w',encoding='utf-8') as plik:
+            json.dump(dane_modelu,plik)
