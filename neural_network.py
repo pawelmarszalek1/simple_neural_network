@@ -101,8 +101,8 @@ def mse(prognozy,prawdziwe_wartosci):
     calkowita_liczba_wartosci = sum(len(prog) for prog in prognozy)
     return suma/calkowita_liczba_wartosci
 
-def pochodna_mse(y_pred, y_praw): # usunalem n bo dziele w funkcji aktualizacji wag i biasow 
-    return 2  * (y_pred - y_praw)
+def pochodna_mse(y_pred, y_praw,n):
+    return (2/n)  * (y_pred - y_praw)
 
 POCHODNE_STRAT = {
     mse: pochodna_mse,
@@ -152,7 +152,7 @@ def aktualizuj_biasy(biasy, blad, wspolczynnik_uczenia):
     return biasy
 
 
-def cofaj_blad(blad_nastepny, wagi_nastepne, z_obecne,funkcja_pochodna):
+def cofaj_blad(blad_nastepny, wagi_nastepne, z_obecne,funkcja_pochodna): #delta warstw uktych bez batcha
     liczba_neuronow_obecnych = len(z_obecne)
     blad_obecny = []
 
@@ -180,19 +180,19 @@ def warstwa_batch(batch_wejscie,wagi_warstwy,biasy,funkcja_aktywacji):
         batch_a.append(a_lista)
     return batch_z,batch_a
 
-def delta_batch_wyjscia(batch_z_wyjscie,batch_a_wyjscie,batch_y,batch_rozmiar, pochodna_akt,pochodna_loss):
+def delta_batch_wyjscia(batch_z_wyjscie,batch_a_wyjscie,batch_y, pochodna_akt,pochodna_loss):
     delta = []
     for a_probka,y_probka,z_probka in zip(batch_a_wyjscie,batch_y,batch_z_wyjscie):
         delta_probki =[]
         for a_n,y_n,z_n in zip (a_probka,y_probka,z_probka):
-            d_L = pochodna_loss(a_n, y_n)
+            d_L = pochodna_loss(a_n, y_n,len(batch_y))
             d_akt = pochodna_akt(z_n)
             delta_probki.append(d_L*d_akt)
         delta.append(delta_probki)
 
     return delta
 
-def cofaj_blad_batch(batch_delta_nastepna,wagi_nastepne,batch_z_obecne,funckja_pochodna):
+def cofaj_blad_batch(batch_delta_nastepna,wagi_nastepne,batch_z_obecne,funckja_pochodna): # delta wartw uktych z batchem
     batch_delta_obecna = []
     for delta_nastepna, z_obecne in zip(batch_delta_nastepna,batch_z_obecne):
         d=cofaj_blad(delta_nastepna,wagi_nastepne,z_obecne,funckja_pochodna)
@@ -218,11 +218,9 @@ def aktualizuj_wagi_i_biasy_batch(batch_wejscie, batch_delta, wagi, biasy, wspol
 
     for i in range(liczba_neuronow):
         for j in range(liczba_wejsc):
-            sredni_grad_wagi = grad_wagi[i][j]/rozmiar_batch #usrednianie wag
-            wagi[i][j] -= wspolczynnik_uczenia * sredni_grad_wagi
-
-        sredni_grad_biasy = grad_biasy[i] / rozmiar_batch #uśredninianie biasu
-        biasy[i] -= wspolczynnik_uczenia * sredni_grad_biasy
+            wagi[i][j] -= wspolczynnik_uczenia * grad_wagi[i][j]
+            
+            biasy[i] -= wspolczynnik_uczenia * grad_biasy[i]
 
     return wagi, biasy
 
@@ -310,7 +308,6 @@ class SiecNeuronowa:
                     batch_z_wyjscie,
                     batch_a_wyjscie,
                     batch_y,
-                    obecny_rozmiar_batch,
                     ostatnia_warstwa.pochodna_akt,
                     pochodna_straty,
                 )
