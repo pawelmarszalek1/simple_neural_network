@@ -220,7 +220,7 @@ def aktualizuj_wagi_i_biasy_batch(batch_wejscie, batch_delta, wagi, biasy, wspol
         for j in range(liczba_wejsc):
             wagi[i][j] -= wspolczynnik_uczenia * grad_wagi[i][j]
             
-            biasy[i] -= wspolczynnik_uczenia * grad_biasy[i]
+        biasy[i] -= wspolczynnik_uczenia * grad_biasy[i]
 
     return wagi, biasy
 
@@ -258,8 +258,8 @@ class SiecNeuronowa:
     def __init__(self):
         self.warstwy = []
 
-    def dodaj_warstwe(self,liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt):
-        warstwa = Warstwa(liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt)
+    def dodaj_warstwe(self,liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt,inicjalizacja_wag=stworz_wagi):
+        warstwa = Warstwa(liczba_wejsc,liczba_neurnow,funkcja_akt,pochodna_akt,inicjalizacja_wag)
         self.warstwy.append(warstwa)
 
     def forward(self,wejscie):
