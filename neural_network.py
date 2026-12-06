@@ -108,6 +108,16 @@ POCHODNE_STRAT = {
     mse: pochodna_mse,
 }
 
+MAPA_FUNKCJI = {
+    "relu": relu,
+    "pochodna_relu": pochodna_relu,
+    "leaky_relu": leaky_relu,
+    "pochodna_leaky_relu": pochodna_leaky_relu,
+    "sigmoid": sigmoid,
+    "liniowa": liniowa,
+    "pochodna_liniowej": pochodna_liniowej,
+}
+
 def neuron(wejscie, wagi, bias, funkcja_aktywacji):
     z = sum(w * e for w, e in zip(wagi, wejscie)) + bias
     a = funkcja_aktywacji(z)
@@ -223,7 +233,6 @@ def aktualizuj_wagi_i_biasy_batch(batch_wejscie, batch_delta, wagi, biasy, wspol
         biasy[i] -= wspolczynnik_uczenia * grad_biasy[i]
 
     return wagi, biasy
-
 
 
 #-----------------------------------
@@ -345,3 +354,24 @@ class SiecNeuronowa:
 
         with open(sciezka,'w',encoding='utf-8') as plik:
             json.dump(dane_modelu,plik)
+    @classmethod
+    def wczytaj_model(cls, sciezka):
+        with open(sciezka, 'r', encoding='utf-8') as plik:
+            dane_modelu = json.load(plik)
+
+        siec = cls()
+
+        for dane_warstwy in dane_modelu['warstwy']:
+            fun_akt = MAPA_FUNKCJI[dane_warstwy['funkcja_akt']]
+            fun_poch = MAPA_FUNKCJI[dane_warstwy['pochodna_akt']]
+            siec.dodaj_warstwe(
+                dane_warstwy['liczba_wejsc'],
+                dane_warstwy['liczba_neuronow'],
+                fun_akt,
+                fun_poch,
+            )
+
+            siec.warstwy[-1].wagi = dane_warstwy['wagi']
+            siec.warstwy[-1].biasy = dane_warstwy['biasy']
+
+        return siec
