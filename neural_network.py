@@ -210,12 +210,12 @@ def cofaj_blad_batch(batch_delta_nastepna,wagi_nastepne,batch_z_obecne,funckja_p
     return batch_delta_obecna
 
 
-#aktualizuje oba naraz bo bez sensu robić jeszcze raz dwie takie same petle 
+#aktualizuje oba naraz bo bez sensu robić jeszcze raz dwie takie same petle NIEAKTUALNE!!!!!!!!!!
+# ZMIENIAM NA SAMO OBLICZANIE GRADIENTOW ZEBY OPTYMALIZATORY DODAC JAKO KLASY BO ADAM POTEM POTZREBUJE ZAPAMIETYWAC ROZNE RZECZY 
 
-def aktualizuj_wagi_i_biasy_batch(batch_wejscie, batch_delta, wagi, biasy, wspolczynnik_uczenia):
+def oblicz_gradient(batch_wejscie, batch_delta, wagi):
     liczba_neuronow = len(wagi)
     liczba_wejsc = len(wagi[0])
-    rozmiar_batch = len(batch_wejscie)
 
     grad_wagi = [[0.0 for _ in range(liczba_wejsc)] for _ in range(liczba_neuronow)]
     grad_biasy = [0.0 for _ in range(liczba_neuronow)]
@@ -226,13 +226,7 @@ def aktualizuj_wagi_i_biasy_batch(batch_wejscie, batch_delta, wagi, biasy, wspol
                 grad_wagi[i][j] += probka_delta[i] * probka_x[j]
             grad_biasy[i] += probka_delta[i]
 
-    for i in range(liczba_neuronow):
-        for j in range(liczba_wejsc):
-            wagi[i][j] -= wspolczynnik_uczenia * grad_wagi[i][j]
-            
-        biasy[i] -= wspolczynnik_uczenia * grad_biasy[i]
-
-    return wagi, biasy
+    return grad_wagi, grad_biasy
 
 
 #-----------------------------------
@@ -375,3 +369,26 @@ class SiecNeuronowa:
             siec.warstwy[-1].biasy = dane_warstwy['biasy']
 
         return siec
+
+class SGD:
+    def __init__(self,lr):
+        self.lr = lr
+
+    def aktualizuj(self,warstwy,grad_wagi,grad_biasy):
+        for idx,warstwa in enumerate(warstwy):
+            for i in range(len(warstwa.biasy)):
+                warstwa.biasy[i] -= self.lr * grad_biasy[idx][i]
+                for j in range(len(warstwa.wagi[0])):
+                    warstwa.wagi[i][j] -= self.lr * grad_wagi[idx][i][j]
+
+class Momentum:
+    def __init__(self,lr,beta):
+        self.lr = lr
+        self.beta = beta
+
+    def aktualizuj(self,warstwy,grad_wagi,grad_biasy):
+            for idx,warstwa in enumerate(warstwy):
+                for i in range(len(warstwa.biasy)):
+                    warstwa.biasy[i] -= self.lr * grad_biasy[idx][i]
+                    for j in range(len(warstwa.wagi[0])):
+                        warstwa.wagi[i][j] -= self.lr * grad_wagi[idx][i][j]
