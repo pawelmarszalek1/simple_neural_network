@@ -277,19 +277,19 @@ class SiecNeuronowa:
             wyniki.append(self.forward(wiersz))
         return wyniki
 
-    def fit(self,x_train,y_train,liczba_epok=100,wspolczynnik_uczenia=0.1,rozmiar_batch=32,zmniejszanie_co=20,wspolczynnik_zmniejszania=0.95,funkcja_straty=mse,):
+    def fit(self,x_train,y_train,liczba_epok=100,wspolczynnik_uczenia=0.1,rozmiar_batch=32,zmniejszanie_co=20,wspolczynnik_zmniejszania=0.95,funkcja_straty=mse,optymalizator=None):
         lr = wspolczynnik_uczenia
+        if optymalizator is None:
+            optymalizator = SGD(lr)
         pochodna_straty = POCHODNE_STRAT[funkcja_straty]
 
         for epoka in range(liczba_epok): #jetem w danej eopce 
             if (epoka+1) > 0 and zmniejszanie_co and (epoka+1) % zmniejszanie_co == 0:
-                lr *= wspolczynnik_zmniejszania
+                optymalizator.lr *= wspolczynnik_zmniejszania
             wyniki_trening = []
             for i in range(0,len(x_train),rozmiar_batch): #w danej epoce biore pewien zakres danych
                 batch_x = x_train[i:i+rozmiar_batch] # to ten zakres
                 batch_y = y_train[i:i+rozmiar_batch]
-
-                obecny_rozmiar_batch = len(batch_x)
 
                 obecne_wejscie_batch = batch_x
                 batch_z_lista = []
@@ -323,12 +323,19 @@ class SiecNeuronowa:
                     warstwa_nast = self.warstwy[idx+1]
                     delty_warstw[idx] = cofaj_blad_batch(delty_warstw[idx+1],warstwa_nast.wagi,warstwa_ob.z_ostatnie,warstwa_ob.pochodna_akt)
 
+                grad_wagi = []
+                grad_biasy = []
+
                 for idx,warstwa_ob in enumerate(self.warstwy):
-                    warstwa_ob.wagi, warstwa_ob.biasy = aktualizuj_wagi_i_biasy_batch(warstwa_ob.ostatnie_wejscie,delty_warstw[idx],warstwa_ob.wagi,warstwa_ob.biasy,lr)
+                    g_wagi, g_biasy = oblicz_gradient(warstwa_ob.ostatnie_wejscie,delty_warstw[idx],warstwa_ob.wagi)
+                    grad_wagi.append(g_wagi)
+                    grad_biasy.append(g_biasy)
+
+                optymalizator.aktualizuj(self.warstwy,grad_wagi,grad_biasy)
 
             if (epoka+1) % 10 == 0:
                 blad_epoki = funkcja_straty(wyniki_trening, y_train)
-                print(f'Epoka {epoka+1} | Błąd: {blad_epoki} | LR: {lr}')
+                print(f'Epoka {epoka+1} | Błąd: {blad_epoki} | LR: {optymalizator.lr}')
 
 
     def zapisz_do_json(self,sciezka):
@@ -386,9 +393,58 @@ class Momentum:
         self.lr = lr
         self.beta = beta
 
+        self.v_wagi = None
+        self.v_biasy = None
+
+    def _inicjalizuj_parametry(self,warstwy):
+        self.v_wagi = [[[0.0 for _ in neuron] for neuron in warstwa.wagi]for warstwa in warstwy]
+        
+        self.v_biasy = [[0.0 for _ in warstwa.biasy]for warstwa in warstwy]
+
     def aktualizuj(self,warstwy,grad_wagi,grad_biasy):
-            for idx,warstwa in enumerate(warstwy):
-                for i in range(len(warstwa.biasy)):
-                    warstwa.biasy[i] -= self.lr * grad_biasy[idx][i]
-                    for j in range(len(warstwa.wagi[0])):
-                        warstwa.wagi[i][j] -= self.lr * grad_wagi[idx][i][j]
+        if self.v_wagi is None:
+            self._inicjalizuj_parametry(warstwy)
+        for idx,warstwa in enumerate(warstwy):
+            for i in range(len(warstwa.biasy)):
+                self.v_biasy[idx][i] = self.beta * self.v_biasy[idx][i] + grad_biasy[idx][i]
+                warstwa.biasy[i] -= self.lr * self.v_biasy[idx][i]
+                for j in range(len(warstwa.wagi[0])):
+                    self.v_wagi[idx][i][j] = self.beta * self.v_wagi[idx][i][j] + grad_wagi[idx][i][j] 
+                    warstwa.wagi[i][j] -= self.lr * self.v_wagi[idx][i][j]
+
+class Adam:
+    def __init__(self,lr,beta1,beta2):
+        self.lr = lr
+        self.beta1 = beta1
+        self.beta2 = beta2
+        self.t = 0
+        
+        self.v_wagi = None
+        self.m_wagi = None
+        self.v_biasy = None
+        self.m_biasy = None
+
+    def _inicjalizuj_parametry(self,warstwy):
+        self.v_wagi = [[[0.0 for _ in neuron] for neuron in warstwa.wagi]for warstwa in warstwy]
+        self.m_wagi = [[[0.0 for _ in neuron] for neuron in warstwa.wagi]for warstwa in warstwy]
+        
+        self.v_biasy = [[0.0 for _ in warstwa.biasy]for warstwa in warstwy]
+        self.m_biasy = [[0.0 for _ in warstwa.biasy]for warstwa in warstwy]
+
+    def aktualizuj(self,warstwy,grad_wagi,grad_biasy):
+        if self.v_wagi is None:
+            self._inicjalizuj_parametry(warstwy)
+
+        m_hat = m / (1 - self.beta1 ** self.t)
+        v_hat = v / (1 - self.beta2 ** self.t)
+        for idx,warstwa in enumerate(warstwy):
+            for i in range(len(warstwa.biasy)):
+                self.t +=1
+                self.m = self.m_wagi/(1-self.beta1**self.t)
+                self.m_biasy = self.m_wagi/(1-self.beta2**self.t)
+                for j in range(len(warstwa.wagi[0])):
+                    self.v_wagi[idx][i][j] = self.beta1 * self.m_wagi[idx][i][j] + (1 - self.beta2) * grad_wagi[idx][i][j] 
+                    warstwa.wagi[i][j] -= self.lr * self.v_wagi[idx][i][j]
+
+                self.v_biasy[idx][i] = self.beta1 / self.v_biasy[idx][i] + grad_biasy[idx][i]
+                warstwa.biasy[i] -= self.lr * self.v_biasy[idx][i]
